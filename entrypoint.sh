@@ -1,25 +1,19 @@
 #!/usr/bin/env sh
 set -eu
 
-# Pennsieve passes each app.yml parameter as an environment variable. Read
-# NAME, then PARAM_NAME, so either way of passing it works.
-param() {
-    eval "value=\${$1:-}"
-    if [ -z "$value" ]; then
-        eval "value=\${PARAM_$1:-}"
-    fi
-    printf '%s' "${value:-$2}"
-}
-
-ACTION="$(param DANDI_ACTION "")"
-DANDI_URL="$(param DANDI_URL "")"
-DATASET_ID="$(param DATASET_ID "$(param DANDISET_ID "")")"
-DANDI_INSTANCE="$(param DANDI_INSTANCE ember-dandi)"
-DANDISET_URL="$(param DANDISET_URL "")"
-PRESERVE_TREE="$(param DANDI_PRESERVE_TREE false)"
-OUTPUT_DIR="${OUTPUT_DIR:-/output}"
-INPUT_DIR="${INPUT_DIR:-/input}"
-UPLOAD_WORK_DIR="${UPLOAD_WORK_DIR:-/work}"
+# Accept the existing Docker environment variables as well as the parameter
+# names used in app.yml. Pennsieve runtime versions have used both uppercase
+# environment variables and PARAM_<NAME> for declared parameters.
+ACTION="${DANDI_ACTION:-${ACTION:-${PARAM_ACTION:-${action:-}}}}"
+OUTPUT_DIR="${OUTPUT_DIR:-${PARAM_OUTPUT_DIR:-${output_dir:-/output}}}"
+INPUT_DIR="${INPUT_DIR:-${PARAM_INPUT_DIR:-${input_dir:-/input}}}"
+UPLOAD_WORK_DIR="${UPLOAD_WORK_DIR:-${PARAM_UPLOAD_WORK_DIR:-${upload_work_dir:-/work}}}"
+DATASET_ID="${DATASET_ID:-${DANDISET_ID:-${PARAM_DATASET_ID:-${dataset_id:-}}}}"
+DANDI_INSTANCE="${DANDI_INSTANCE:-${PARAM_DANDI_INSTANCE:-${dandi_instance:-ember-dandi}}}"
+DANDI_URL="${DANDI_URL:-${PARAM_DANDI_URL:-${dandi_url:-}}}"
+DANDI_API_KEY="${DANDI_API_KEY:-${PARAM_DANDI_API_KEY:-${dandi_api_key:-}}}"
+DANDISET_URL="${DANDISET_URL:-${PARAM_DANDISET_URL:-${dandiset_url:-}}}"
+PRESERVE_TREE="${DANDI_PRESERVE_TREE:-${PARAM_PRESERVE_TREE:-${preserve_tree:-false}}}"
 
 usage() {
     cat >&2 <<'EOF'
@@ -55,35 +49,31 @@ api_key_env_name() {
     printf '%s_API_KEY\n' "$1" | tr '[:lower:]' '[:upper:]' | tr '-' '_'
 }
 
-# dandi-cli reads an archive's key from <INSTANCE>_API_KEY, for example
-# EMBER_DANDI_API_KEY. Copy DANDI_API_KEY there unless it is already set.
-# Prints the variable's name, never its value.
-use_api_key() {
-    key_env="$(api_key_env_name "$DANDI_INSTANCE")"
-    eval "current=\${$key_env:-}"
-    if [ -z "$current" ] && [ -n "${DANDI_API_KEY:-}" ]; then
-        export "$key_env=$DANDI_API_KEY"
-        current="$DANDI_API_KEY"
-    fi
-    if [ -n "$current" ]; then
-        echo "DANDI API key: from $key_env"
-        has_key=1
-    else
-        echo "DANDI API key: none (public data only)"
-        has_key=0
-    fi
-}
+# DANDI CLI reads credentials from an instance-specific environment variable
+# (for example, EMBER_DANDI_API_KEY). Make an optional token available for
+# authenticated downloads as well as uploads; only uploads require one.
+instance_api_key_env="$(api_key_env_name "$DANDI_INSTANCE")"
+if [ -n "$DANDI_API_KEY" ]; then
+    export "$instance_api_key_env=$DANDI_API_KEY"
+fi
+eval "instance_api_key=\${$instance_api_key_env:-}"
+# Name only, never the token.
+if [ -n "$instance_api_key" ]; then
+    echo "DANDI API key: from $instance_api_key_env"
+else
+    echo "DANDI API key: none (public data only)"
+fi
 
 case "$ACTION" in
     download)
-        if [ -z "$DANDI_URL" ]; then
+        if [ -z "${DANDI_URL:-}" ]; then
             die "DANDI_URL is required for downloads"
         fi
         set -- download
         case "$PRESERVE_TREE" in
             true|1|yes) set -- "$@" --preserve-tree ;;
             false|0|no) ;;
-            *) die "DANDI_PRESERVE_TREE must be true or false" ;;
+            *) die "preserve_tree must be true or false" ;;
         esac
         # Several URLs may be given, separated by spaces or new lines. Split
         # them without expanding * or ? (URLs often contain ?location=).
@@ -93,19 +83,17 @@ case "$ACTION" in
         set +f
         mkdir -p "$OUTPUT_DIR"
         cd "$OUTPUT_DIR"
-        use_api_key
         echo "Running: dandi $*"
         # No terminal input: if the archive needs a key and none was given,
         # dandi fails at once instead of waiting at its key prompt.
         status=0
         dandi "$@" </dev/null || status=$?
         if [ "$status" -ne 0 ]; then
-            if [ "$has_key" -eq 0 ]; then
-                echo "ERROR: dandi download failed. If the Dandiset needs a login, set DANDI_API_KEY (or $key_env)." >&2
+            if [ -z "$instance_api_key" ]; then
+                echo "ERROR: dandi download failed. If the Dandiset needs a login, set dandi_api_key (or $instance_api_key_env)." >&2
             fi
             exit "$status"
         fi
-        echo "Downloaded files: $(find . -type f | wc -l | tr -d ' ')"
         ;;
     upload)
         if [ -z "$DATASET_ID" ]; then
@@ -117,8 +105,6 @@ case "$ACTION" in
         if [ ! -d "$INPUT_DIR" ]; then
             die "INPUT_DIR does not exist or is not a directory: $INPUT_DIR"
         fi
-
-        use_api_key
 
         dandiset_url="${DANDISET_URL:-https://dandi.emberarchive.org/dandiset/$DATASET_ID/draft}"
         mkdir -p "$UPLOAD_WORK_DIR"

@@ -1,67 +1,71 @@
 schemaVersion: 1.0.0
 
 application:
-  id: dandi-cli
-  name: DANDI CLI
-  type: processor
-  description: Download files from a DANDI archive or upload workflow output to a destination Dandiset.
-  version: 0.2.0
+  name: DANDI CLI Transfer
+  description: Download data from DANDI or organize and upload input data to an EMBER Dandiset.
+  version: 1.1.0
   maintainers:
-    - name: REDD
+    - name: APL Brain Observatory
   tags:
-    - DANDI
-    - EMBER
-    - download
+    - dandi
+    - data-transfer
     - upload
+    - download
 
 runtime:
   cpu: 1024
-  memory: 2048
+  memory: 4096
   computeTypes:
     - standard
+    - gpu
   timeoutSeconds: 86400
 
 parameters:
-  - name: DANDI_ACTION
+  - name: action
     type: string
-    description: download (files from DANDI into the output) or upload (the input files to a Dandiset).
+    description: Select download to retrieve a DANDI resource, or upload to organize and upload the staged input files.
     defaultValue: download
     validValues:
       - download
       - upload
-  - name: DANDI_URL
+  - name: dandi_url
     type: string
-    description: Download only. What to download, as any URL or ID dandi download accepts, for example https://dandi.emberarchive.org/dandiset/000475/draft/files?location=sourcedata/raw/crim13 or dandi://ember-dandi/000475@draft/sourcedata/raw/crim13/. Separate several with spaces.
+    description: DANDI URL or identifier to download, for example dandi://ember-dandi/000475@draft/sourcedata/raw/crim13/. Separate several with spaces. Required when action is download; leave empty for upload.
     defaultValue: ""
-  - name: DANDI_PRESERVE_TREE
+  - name: preserve_tree
     type: boolean
     description: Download only. When downloading part of a Dandiset, keep its folder layout under a folder named by the Dandiset ID, for example 000475/sourcedata/raw/crim13/. A whole Dandiset always keeps it.
     defaultValue: "false"
     validValues:
       - "false"
       - "true"
-  - name: DATASET_ID
+  - name: dataset_id
     type: string
-    description: Upload only. Identifier of the destination Dandiset, for example 000475.
+    description: Destination Dandiset identifier. Required when action is upload; leave empty for download.
     defaultValue: ""
-  - name: DANDI_INSTANCE
+  - name: dandi_api_key
     type: string
-    description: Archive the API key belongs to (download) or to upload to (upload).
+    description: API token for the selected DANDI instance. Required when action is upload, and for downloads from archives that need a login, such as EMBER.
+    defaultValue: ""
+  - name: dandiset_url
+    type: string
+    description: Optional draft Dandiset URL used for upload staging. When empty, it is derived from dataset_id and the EMBER DANDI endpoint.
+    defaultValue: ""
+  - name: dandi_instance
+    type: string
+    description: DANDI instance passed to dandi upload.
     defaultValue: ember-dandi
-  - name: DANDISET_URL
-    type: string
-    description: Upload only. Draft Dandiset URL used to stage the upload. Default https://dandi.emberarchive.org/dandiset/<DATASET_ID>/draft.
-    defaultValue: ""
 
 inputs:
-  - name: files
-    description: Files to upload when DANDI_ACTION is upload; unused for download.
+  - name: source_data
+    description: Files to organize and upload when action is upload. Not used for download.
+    required: False
     mediaTypes:
       - application/octet-stream
-    required: false
 
 outputs:
-  - name: downloaded_files
-    description: Files downloaded into OUTPUT_DIR when DANDI_ACTION is download. Upload mode produces no output files.
+  - name: downloaded_data
+    description: Data downloaded from DANDI when action is download. Not used for upload.
+    required: False
     mediaTypes:
       - application/octet-stream

@@ -2,6 +2,46 @@
 Containerized DANDI CLI wrapper for downloading or uploading a file with
 environment variable flags.
 
+## Pennsieve
+
+The repository root includes `app.yml`, which declares a Pennsieve application
+with an `action` picker:
+
+- `download` requires `dandi_url` and writes downloaded files to `OUTPUT_DIR`.
+- `upload` requires `dataset_id` and `dandi_api_key`, then organizes all files
+  staged in `INPUT_DIR` and uploads them to `dandi_instance`.
+
+`dandiset_url` is optional for uploads; when empty, the container derives the
+EMBER draft URL from `dataset_id`. The manifest leaves conditionally required
+values empty by default because Pennsieve parameters cannot be required only
+for one value of `action`.
+
+`dandi_url` may list several URLs separated by spaces. With
+`preserve_tree=true`, part of a Dandiset keeps its full folder layout
+(`000475/sourcedata/raw/crim13/...`); by default dandi drops the leading
+folders (`crim13/...`). A whole Dandiset always arrives as `<Dandiset ID>/...`.
+
+EMBER-DANDI requires a login even to download, so EMBER downloads need
+`dandi_api_key` too. Without a key, such a download fails at once with a hint
+instead of waiting at dandi's key prompt. The log shows the key variable's
+name, never the key.
+
+### In a workflow
+
+As a workflow's first step, its `downloaded_data` output becomes the next
+step's input. The SLEAP-NN training app (`brain-bbqs/sleap-nn-pennsieve-train`)
+and track app (`brain-bbqs/sleap-nn-pennsieve-track`) both take it as
+`input_data`:
+
+```json
+{"id": "train", "dependsOn": ["dandi-download"],
+ "inputs": [{"from": "dandi-download", "output": "downloaded_data", "input": "input_data"}]}
+```
+
+Treat `dandi_api_key` as a secret. If your Pennsieve deployment supports
+runtime secrets or environment injection, supply `DANDI_API_KEY` that way
+instead of entering a token in a saved workflow parameter.
+
 ## Build
 
 ```bash
@@ -26,53 +66,7 @@ docker run --rm \
 ```
 
 `DANDI_URL` can be a DANDI identifier, API URL, web URL, or `dandi://` URL that
-the DANDI CLI supports. To download several in one step, separate them with
-spaces (paths containing spaces are not supported in a list).
-
-### Downloading from EMBER
-
-EMBER-DANDI requires a login even to download, so pass an API key:
-
-```bash
-docker run --rm \
-  -e DANDI_ACTION=download \
-  -e DANDI_URL="dandi://ember-dandi/000475@draft/sourcedata/raw/crim13/" \
-  -e DANDI_PRESERVE_TREE=true \
-  -e DANDI_API_KEY="$DANDI_API_KEY" \
-  -v "$PWD/data:/output" \
-  dandi-cli-env
-```
-
-The entrypoint copies `DANDI_API_KEY` to the variable dandi-cli reads for the
-archive in `DANDI_INSTANCE`, for example `EMBER_DANDI_API_KEY` for
-`ember-dandi`. It prints the variable's name, never the key. Without a key, a
-download that needs one fails at once with a hint instead of waiting at
-dandi's key prompt.
-
-### Folder layout
-
-Downloading a whole Dandiset writes `<OUTPUT_DIR>/<Dandiset ID>/...`. For part
-of a Dandiset, dandi drops the leading folders by default, so
-`sourcedata/raw/crim13/` arrives as `crim13/...`. Set
-`DANDI_PRESERVE_TREE=true` to keep the full layout,
-`000475/sourcedata/raw/crim13/...`, so later workflow steps can use the same
-paths either way.
-
-## Use in a Pennsieve workflow
-
-As the first step of a workflow, the download step's `downloaded_files` output
-becomes the next step's input. For example, the SLEAP-NN training app
-(`brain-bbqs/sleap-nn-pennsieve-train`) and track app
-(`brain-bbqs/sleap-nn-pennsieve-track`) both take it as `input_data`:
-
-```json
-{"id": "train", "dependsOn": ["dandi-download"],
- "inputs": [{"from": "dandi-download", "output": "downloaded_files", "input": "input_data"}]}
-```
-
-Pennsieve passes parameters as environment variables; the entrypoint reads
-each as `NAME` or `PARAM_NAME`. How a compute node passes a secret such as
-`DANDI_API_KEY` to a step is not yet documented by Pennsieve.
+the DANDI CLI supports.
 
 ## Upload
 
@@ -107,11 +101,10 @@ dandi upload -i ember-dandi
 | --- | --- | --- |
 | `DANDI_ACTION` | unset | Required. Must be `download` or `upload`. |
 | `DANDI_URL` | unset | URL or identifier passed to `dandi download`. Required for downloads. |
-| `DANDI_PRESERVE_TREE` | `false` | `true` keeps the Dandiset's folder layout when downloading part of it. |
 | `OUTPUT_DIR` | `/output` | Directory where downloads are saved. |
 | `DATASET_ID` | unset | Dandiset identifier used to download the draft Dandiset before upload. `DANDISET_ID` is also accepted. |
 | `DANDISET_URL` | `https://dandi.emberarchive.org/dandiset/<DATASET_ID>/draft` | Draft Dandiset URL used during upload staging. |
 | `INPUT_DIR` | `/input` | Mounted source folder passed to `dandi organize` during upload. |
 | `UPLOAD_WORK_DIR` | `/work` | Temporary staging directory for the downloaded draft Dandiset. |
-| `DANDI_API_KEY` | unset | DANDI API token. Required for uploads, and for downloads from archives that need a login, such as EMBER. The entrypoint maps this to the instance-specific variable, such as `EMBER_DANDI_API_KEY` for `ember-dandi`. |
-| `DANDI_INSTANCE` | `ember-dandi` | Archive the API key is for, and the instance passed to `dandi upload -i`. |
+| `DANDI_API_KEY` | unset | DANDI API token. Required for uploads. The entrypoint maps this to the instance-specific variable, such as `EMBER_DANDI_API_KEY` for `ember-dandi`. |
+| `DANDI_INSTANCE` | `ember-dandi` | Instance passed to `dandi upload -i`. |
